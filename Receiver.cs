@@ -67,10 +67,13 @@ internal static class Receiver
             }
             else if (!int.TryParse(arg, out port) || port < 1 || port > 65535)
             {
-                Console.WriteLine("Usage: Receiver.exe [port] [--no-pad]");
+                Console.WriteLine("Usage: id.my.hzed-group.virtual-joystick-receiver.exe [port] [--no-pad]");
                 return 2;
             }
         }
+
+        // there is no console window to name when the output goes to a file
+        if (!Console.IsOutputRedirected) Console.Title = "Virtual Joystick Receiver";
 
         ViGEmClient client = null;
         IXbox360Controller pad = null;

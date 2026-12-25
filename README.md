@@ -16,14 +16,14 @@ on Windows.
 
 ## Use
 1. Put the phone and the PC on the same Wi-Fi network.
-2. Run `bin\Receiver.exe`. When Windows Firewall asks, allow it for the type of
+2. Run `bin\id.my.hzed-group.virtual-joystick-receiver.exe`. When Windows Firewall asks, allow it for the type of
    network you are on (public or private).
 3. In the phone app, type the PC address the receiver shows and tap **Connect**.
 
 Check the controller by running `joy.cpl`. Press Ctrl+C in the receiver to quit.
 
-`Receiver.exe --no-pad` shows the received values without creating a controller,
-which needs no driver. `Receiver.exe 50000` listens on another port; the demo app
+Running it with `--no-pad` shows the received values without creating a controller,
+which needs no driver. A number such as `50000` makes it listen on another port; the demo app
 always sends to 45455.
 
 ## Limits

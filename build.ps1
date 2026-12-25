@@ -1,4 +1,4 @@
-# Builds Receiver.exe with the C# compiler included in Windows.
+# Builds the receiver with the C# compiler included in Windows.
 # The first run downloads the ViGEm client library from nuget.org into .\lib.
 $ErrorActionPreference = 'Stop'
 
@@ -7,6 +7,7 @@ $sha256 = 'FF460031B33E0882CD1166FE2D072D0FE97578480C61ED85DCCFA6C930FDB55E'
 $lib = Join-Path $PSScriptRoot 'lib'
 $bin = Join-Path $PSScriptRoot 'bin'
 $dll = Join-Path $lib 'Nefarius.ViGEm.Client.dll'
+$exe = Join-Path $bin 'id.my.hzed-group.virtual-joystick-receiver.exe'
 
 if (-not (Test-Path $dll)) {
     New-Item -ItemType Directory -Force $lib | Out-Null
@@ -32,9 +33,9 @@ $netstandard = (Get-ChildItem "$env:WINDIR\Microsoft.NET\assembly\GAC_MSIL\netst
 
 New-Item -ItemType Directory -Force $bin | Out-Null
 & "$framework\csc.exe" /nologo /warnaserror /platform:x64 /target:exe `
-    "/out:$bin\Receiver.exe" "/reference:$dll" "/reference:$netstandard" `
+    "/out:$exe" "/win32icon:$PSScriptRoot\icon.ico" "/reference:$dll" "/reference:$netstandard" `
     "$PSScriptRoot\Receiver.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 
 Copy-Item $dll $bin -Force
-Write-Host "Built $bin\Receiver.exe"
+Write-Host "Built $exe"
