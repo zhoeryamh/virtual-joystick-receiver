@@ -34,7 +34,7 @@ $netstandard = (Get-ChildItem "$env:WINDIR\Microsoft.NET\assembly\GAC_MSIL\netst
 New-Item -ItemType Directory -Force $bin | Out-Null
 & "$framework\csc.exe" /nologo /warnaserror /platform:x64 /target:exe `
     "/out:$exe" "/win32icon:$PSScriptRoot\icon.ico" "/reference:$dll" "/reference:$netstandard" `
-    "$PSScriptRoot\Receiver.cs"
+    "$PSScriptRoot\Receiver.cs" "$PSScriptRoot\UsbForwarding.cs"
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 
 Copy-Item $dll $bin -Force

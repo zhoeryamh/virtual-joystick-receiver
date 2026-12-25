@@ -1,5 +1,6 @@
-// Receives the joysticks and buttons of the Android demo over UDP and feeds them to
-// a virtual Xbox 360 controller through the ViGEmBus driver.
+// Receives the joysticks and buttons of the Android demo, over UDP on Wi-Fi or over TCP through a
+// USB cable (see UsbForwarding.cs), and feeds them to a virtual Xbox 360 controller through the
+// ViGEmBus driver.
 //
 // Packet (ASCII): "VJ3 <sequence> <leftAngle> <leftStrength> <rightAngle> <rightStrength> <buttons>
 // <leftTrigger> <rightTrigger>"
@@ -10,9 +11,12 @@
 // The vibration asked by the game is sent back to the phone: "VJR <largeMotor> <smallMotor>",
 // each from 0 to 255.
 //
+// Over USB the messages are the same, each ending with a new line.
+//
 // Built with the C# compiler included in Windows, so only C# 5 syntax is available.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -25,13 +29,15 @@ using Nefarius.ViGEm.Client.Targets.Xbox360;
 
 internal static class Receiver
 {
-    private const int DefaultPort = 45455;
+    private const int DefaultPort = 45455; // the phone app always uses this one
 
     // With no packet for this long, everything is released
     private const int TimeoutMs = 300;
 
     // The vibration is repeated this often, the phone stops vibrating if it hears nothing
     private const int VibrationRepeatMs = 100;
+
+    private const int MaxMessage = 64; // in bytes
 
     private static volatile bool running = true;
 
@@ -40,6 +46,12 @@ internal static class Receiver
 
     private const int LeftTriggerBit = 6;
     private const int RightTriggerBit = 7;
+
+    private struct Message
+    {
+        public object From; // the address of the phone on Wi-Fi, the connection over USB
+        public byte[] Data;
+    }
 
     private struct PadState
     {
@@ -104,23 +116,27 @@ internal static class Receiver
             running = false;
         };
 
+        // only reachable from this PC, which is where adb delivers the USB connection
+        TcpListener cable = new TcpListener(IPAddress.Loopback, port);
         try
         {
             using (UdpClient udp = new UdpClient(port))
             {
-                udp.Client.ReceiveTimeout = 50;
+                cable.Start();
                 PrintAddresses(port);
                 if (noPad) Console.WriteLine("Test mode: no virtual controller, values are only shown.");
-                Listen(udp, pad);
+                UsbForwarding.Start(DefaultPort, port);
+                Listen(udp, cable, pad);
             }
         }
         catch (SocketException e)
         {
-            Console.WriteLine("Cannot listen on UDP port " + port + ": " + e.Message);
+            Console.WriteLine("Cannot listen on port " + port + ": " + e.Message);
             return 1;
         }
         finally
         {
+            cable.Stop();
             if (pad != null) pad.Disconnect();
             if (client != null) client.Dispose();
         }
@@ -128,9 +144,12 @@ internal static class Receiver
         return 0;
     }
 
-    private static void Listen(UdpClient udp, IXbox360Controller pad)
+    private static void Listen(UdpClient udp, TcpListener cable, IXbox360Controller pad)
     {
-        IPEndPoint owner = null; // the phone in control, others are ignored until it goes quiet
+        object owner = null; // the phone in control, others are ignored until it goes quiet
+        Socket usb = null;
+        List<byte> usbLine = new List<byte>(); // the message being received over USB
+        List<Message> messages = new List<Message>();
         long lastSequence = 0;
         Stopwatch sinceLastPacket = new Stopwatch();
         Stopwatch sinceLastPrint = Stopwatch.StartNew();
@@ -141,58 +160,138 @@ internal static class Receiver
             if (owner != null && sinceLastPacket.ElapsedMilliseconds > TimeoutMs)
             {
                 owner = null;
-                Apply(pad, new PadState());
-                Console.WriteLine();
-                Console.WriteLine("Phone stopped sending, controller released.");
+                Release(pad);
             }
 
             if (owner != null && (vibrationChanged || sinceLastVibration.ElapsedMilliseconds >= VibrationRepeatMs))
             {
                 sinceLastVibration.Restart();
-                SendVibration(udp, owner);
+                if (!SendVibration(udp, owner))
+                {
+                    usb.Close(); // the next round releases the controller
+                    usb = null;
+                }
             }
 
-            IPEndPoint from = new IPEndPoint(IPAddress.Any, 0);
-            byte[] data;
-            try
+            List<Socket> ready = new List<Socket> { udp.Client, cable.Server };
+            if (usb != null) ready.Add(usb);
+            Socket.Select(ready, null, null, 50000); // in microseconds
+
+            messages.Clear();
+            foreach (Socket socket in ready)
             {
-                data = udp.Receive(ref from);
-            }
-            catch (SocketException e)
-            {
-                // ConnectionReset: Windows reports that the phone no longer takes our vibration packets
-                if (e.SocketErrorCode == SocketError.TimedOut || e.SocketErrorCode == SocketError.ConnectionReset) continue;
-                throw;
+                if (socket == udp.Client)
+                {
+                    ReadWifi(udp, messages);
+                }
+                else if (socket == cable.Server)
+                {
+                    // a new connection replaces the old one, the app has reconnected
+                    if (usb != null) usb.Close();
+                    usb = cable.AcceptSocket();
+                    usb.NoDelay = true;
+                    usb.SendTimeout = 500;
+                    usbLine.Clear();
+                }
+                else if (socket == usb && !ReadCable(usb, usbLine, messages))
+                {
+                    usb.Close();
+                    usb = null;
+                }
             }
 
-            long sequence;
-            PadState state;
-            if (!TryParse(data, out sequence, out state)) continue;
-
-            if (owner == null)
+            // a closed USB connection gives up the control at once
+            if (owner is Socket && owner != usb)
             {
-                owner = from;
-                Console.WriteLine("Receiving from " + from.Address);
-            }
-            else if (!from.Equals(owner) || sequence <= lastSequence)
-            {
-                continue;
+                owner = null;
+                Release(pad);
             }
 
-            lastSequence = sequence;
-            sinceLastPacket.Restart();
-            Apply(pad, state);
-
-            if (sinceLastPrint.ElapsedMilliseconds >= 100)
+            foreach (Message message in messages)
             {
-                sinceLastPrint.Restart();
-                Console.Write("\rL {0,6} {1,6}   R {2,6} {3,6}   LT {4,3} RT {5,3}   {6,-36}",
-                    state.LeftX, state.LeftY, state.RightX, state.RightY,
-                    state.LeftTrigger, state.RightTrigger, Pressed(state.Buttons));
+                long sequence;
+                PadState state;
+                if (!TryParse(message.Data, out sequence, out state)) continue;
+
+                if (owner == null)
+                {
+                    owner = message.From;
+                    Console.WriteLine();
+                    Console.WriteLine("Receiving from " +
+                        (owner is Socket ? "the USB cable" : ((IPEndPoint)owner).Address.ToString()));
+                }
+                else if (!message.From.Equals(owner) || sequence <= lastSequence)
+                {
+                    continue;
+                }
+
+                lastSequence = sequence;
+                sinceLastPacket.Restart();
+                Apply(pad, state);
+
+                if (sinceLastPrint.ElapsedMilliseconds >= 100)
+                {
+                    sinceLastPrint.Restart();
+                    Console.Write("\rL {0,6} {1,6}   R {2,6} {3,6}   LT {4,3} RT {5,3}   {6,-36}",
+                        state.LeftX, state.LeftY, state.RightX, state.RightY,
+                        state.LeftTrigger, state.RightTrigger, Pressed(state.Buttons));
+                }
             }
         }
 
+        if (usb != null) usb.Close();
         Console.WriteLine();
+    }
+
+    private static void Release(IXbox360Controller pad)
+    {
+        Apply(pad, new PadState());
+        Console.WriteLine();
+        Console.WriteLine("Phone stopped sending, controller released.");
+    }
+
+    private static void ReadWifi(UdpClient udp, List<Message> messages)
+    {
+        IPEndPoint from = new IPEndPoint(IPAddress.Any, 0);
+        try
+        {
+            byte[] data = udp.Receive(ref from);
+            messages.Add(new Message { From = from, Data = data });
+        }
+        catch (SocketException e)
+        {
+            // ConnectionReset: Windows reports that the phone no longer takes our vibration packets
+            if (e.SocketErrorCode != SocketError.ConnectionReset) throw;
+        }
+    }
+
+    // Returns false when the connection is over
+    private static bool ReadCable(Socket usb, List<byte> line, List<Message> messages)
+    {
+        byte[] buffer = new byte[512];
+        int count;
+        try
+        {
+            count = usb.Receive(buffer);
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (buffer[i] == '\n')
+            {
+                messages.Add(new Message { From = usb, Data = line.ToArray() });
+                line.Clear();
+            }
+            else if (line.Count <= MaxMessage) // longer ones are kept too long, to be refused
+            {
+                line.Add(buffer[i]);
+            }
+        }
+        return count > 0;
     }
 
     private static void OnVibration(object sender, Xbox360FeedbackReceivedEventArgs e)
@@ -207,7 +306,8 @@ internal static class Receiver
         }
     }
 
-    private static void SendVibration(UdpClient udp, IPEndPoint phone)
+    // Returns false if the USB connection broke
+    private static bool SendVibration(UdpClient udp, object phone)
     {
         string message;
         lock (vibrationLock)
@@ -218,8 +318,22 @@ internal static class Receiver
             largePeak = largeMotor;
             smallPeak = smallMotor;
         }
-        byte[] data = Encoding.ASCII.GetBytes(message);
-        udp.Send(data, data.Length, phone);
+        Socket usb = phone as Socket;
+        if (usb == null)
+        {
+            byte[] data = Encoding.ASCII.GetBytes(message);
+            udp.Send(data, data.Length, (IPEndPoint)phone);
+            return true;
+        }
+        try
+        {
+            usb.Send(Encoding.ASCII.GetBytes(message + "\n"));
+            return true;
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
     }
 
     private static string Pressed(int buttons)
@@ -236,7 +350,7 @@ internal static class Receiver
     {
         sequence = 0;
         state = new PadState();
-        if (data.Length > 64) return false;
+        if (data.Length > MaxMessage) return false;
 
         string[] parts = Encoding.ASCII.GetString(data).Split(' ');
         if (parts.Length != 9 || parts[0] != "VJ3") return false;
@@ -316,8 +430,8 @@ internal static class Receiver
 
     private static void PrintAddresses(int port)
     {
-        Console.WriteLine("Listening on UDP port " + port + ". Press Ctrl+C to quit.");
-        Console.WriteLine("Type one of these addresses into the phone app:");
+        Console.WriteLine("Listening on port " + port + ". Press Ctrl+C to quit.");
+        Console.WriteLine("On Wi-Fi, type one of these addresses into the phone app:");
         foreach (IPAddress address in Dns.GetHostAddresses(Dns.GetHostName()))
         {
             // 169.254.x.x addresses belong to adapters without a network
