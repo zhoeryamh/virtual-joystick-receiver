@@ -1,8 +1,9 @@
-// Receives the two joysticks of the Android demo over UDP and feeds them to a
-// virtual Xbox 360 controller through the ViGEmBus driver.
+// Receives the joysticks and buttons of the Android demo over UDP and feeds them to
+// a virtual Xbox 360 controller through the ViGEmBus driver.
 //
-// Packet (ASCII): "VJ1 <sequence> <leftAngle> <leftStrength> <rightAngle> <rightStrength>"
+// Packet (ASCII): "VJ2 <sequence> <leftAngle> <leftStrength> <rightAngle> <rightStrength> <buttons>"
 // Angle is 0-360 counter-clockwise (0 = right, 90 = up), strength is 0-100.
+// Buttons is a bit mask, one bit for each entry of ButtonNames, the first being bit 0.
 //
 // Built with the C# compiler included in Windows, so only C# 5 syntax is available.
 
@@ -21,14 +22,21 @@ internal static class Receiver
 {
     private const int DefaultPort = 45455;
 
-    // With no packet for this long, both sticks are released
+    // With no packet for this long, everything is released
     private const int TimeoutMs = 300;
 
     private static volatile bool running = true;
 
-    private struct Sticks
+    // Same order as the Key list in the phone app
+    private static readonly string[] ButtonNames = { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start" };
+
+    private const int LeftTriggerBit = 6;
+    private const int RightTriggerBit = 7;
+
+    private struct PadState
     {
         public short LeftX, LeftY, RightX, RightY;
+        public int Buttons;
     }
 
     private static int Main(string[] args)
@@ -113,9 +121,9 @@ internal static class Receiver
             if (owner != null && sinceLastPacket.ElapsedMilliseconds > TimeoutMs)
             {
                 owner = null;
-                Apply(pad, new Sticks());
+                Apply(pad, new PadState());
                 Console.WriteLine();
-                Console.WriteLine("Phone stopped sending, sticks released.");
+                Console.WriteLine("Phone stopped sending, controller released.");
             }
 
             IPEndPoint from = new IPEndPoint(IPAddress.Any, 0);
@@ -131,8 +139,8 @@ internal static class Receiver
             }
 
             long sequence;
-            Sticks sticks;
-            if (!TryParse(data, out sequence, out sticks)) continue;
+            PadState state;
+            if (!TryParse(data, out sequence, out state)) continue;
 
             if (owner == null)
             {
@@ -146,37 +154,48 @@ internal static class Receiver
 
             lastSequence = sequence;
             sinceLastPacket.Restart();
-            Apply(pad, sticks);
+            Apply(pad, state);
 
             if (sinceLastPrint.ElapsedMilliseconds >= 100)
             {
                 sinceLastPrint.Restart();
-                Console.Write("\rL {0,6} {1,6}   R {2,6} {3,6}   ",
-                    sticks.LeftX, sticks.LeftY, sticks.RightX, sticks.RightY);
+                Console.Write("\rL {0,6} {1,6}   R {2,6} {3,6}   {4,-36}",
+                    state.LeftX, state.LeftY, state.RightX, state.RightY, Pressed(state.Buttons));
             }
         }
 
         Console.WriteLine();
     }
 
-    private static bool TryParse(byte[] data, out long sequence, out Sticks sticks)
+    private static string Pressed(int buttons)
+    {
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < ButtonNames.Length; i++)
+        {
+            if ((buttons & (1 << i)) != 0) names.Append(ButtonNames[i]).Append(' ');
+        }
+        return names.ToString();
+    }
+
+    private static bool TryParse(byte[] data, out long sequence, out PadState state)
     {
         sequence = 0;
-        sticks = new Sticks();
+        state = new PadState();
         if (data.Length > 64) return false;
 
         string[] parts = Encoding.ASCII.GetString(data).Split(' ');
-        if (parts.Length != 6 || parts[0] != "VJ1") return false;
+        if (parts.Length != 7 || parts[0] != "VJ2") return false;
         if (!long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out sequence)) return false;
 
-        int[] values = new int[4];
-        for (int i = 0; i < 4; i++)
+        int[] values = new int[5];
+        for (int i = 0; i < 5; i++)
         {
             if (!int.TryParse(parts[i + 2], NumberStyles.None, CultureInfo.InvariantCulture, out values[i])) return false;
         }
 
-        ToAxes(values[0], values[1], out sticks.LeftX, out sticks.LeftY);
-        ToAxes(values[2], values[3], out sticks.RightX, out sticks.RightY);
+        ToAxes(values[0], values[1], out state.LeftX, out state.LeftY);
+        ToAxes(values[2], values[3], out state.RightX, out state.RightY);
+        state.Buttons = values[4];
         return true;
     }
 
@@ -193,18 +212,43 @@ internal static class Receiver
     private static void Center(IXbox360Controller pad)
     {
         Thread.Sleep(500); // give Windows time to finish adding the device
-        Apply(pad, new Sticks { LeftX = 1 });
-        Apply(pad, new Sticks());
+        Apply(pad, new PadState { LeftX = 1 });
+        Apply(pad, new PadState());
     }
 
-    private static void Apply(IXbox360Controller pad, Sticks sticks)
+    private static void Apply(IXbox360Controller pad, PadState state)
     {
         if (pad == null) return;
-        pad.SetAxisValue(Xbox360Axis.LeftThumbX, sticks.LeftX);
-        pad.SetAxisValue(Xbox360Axis.LeftThumbY, sticks.LeftY);
-        pad.SetAxisValue(Xbox360Axis.RightThumbX, sticks.RightX);
-        pad.SetAxisValue(Xbox360Axis.RightThumbY, sticks.RightY);
+        pad.SetAxisValue(Xbox360Axis.LeftThumbX, state.LeftX);
+        pad.SetAxisValue(Xbox360Axis.LeftThumbY, state.LeftY);
+        pad.SetAxisValue(Xbox360Axis.RightThumbX, state.RightX);
+        pad.SetAxisValue(Xbox360Axis.RightThumbY, state.RightY);
+
+        // in the order of ButtonNames, without the two triggers
+        SetButton(pad, Xbox360Button.A, state, 0);
+        SetButton(pad, Xbox360Button.B, state, 1);
+        SetButton(pad, Xbox360Button.X, state, 2);
+        SetButton(pad, Xbox360Button.Y, state, 3);
+        SetButton(pad, Xbox360Button.LeftShoulder, state, 4);
+        SetButton(pad, Xbox360Button.RightShoulder, state, 5);
+        SetButton(pad, Xbox360Button.Back, state, 8);
+        SetButton(pad, Xbox360Button.Start, state, 9);
+
+        // the triggers are analog on a real controller, here they are either released or full
+        SetTrigger(pad, Xbox360Slider.LeftTrigger, state, LeftTriggerBit);
+        SetTrigger(pad, Xbox360Slider.RightTrigger, state, RightTriggerBit);
+
         pad.SubmitReport();
+    }
+
+    private static void SetButton(IXbox360Controller pad, Xbox360Button button, PadState state, int bit)
+    {
+        pad.SetButtonState(button, (state.Buttons & (1 << bit)) != 0);
+    }
+
+    private static void SetTrigger(IXbox360Controller pad, Xbox360Slider trigger, PadState state, int bit)
+    {
+        pad.SetSliderValue(trigger, (state.Buttons & (1 << bit)) != 0 ? byte.MaxValue : (byte)0);
     }
 
     private static void PrintAddresses(int port)

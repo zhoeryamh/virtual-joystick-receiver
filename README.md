@@ -1,7 +1,7 @@
 # virtual-joystick-receiver
 
-Turns the two joysticks of the `virtual-joystick-android` demo app into the two
-sticks of a virtual Xbox 360 controller on Windows.
+Turns the `virtual-joystick-android` demo app into a virtual Xbox 360 controller
+on Windows.
 
 ## Setup (once)
 1. Install the ViGEmBus driver (asks for administrator rights):
@@ -18,7 +18,7 @@ sticks of a virtual Xbox 360 controller on Windows.
 1. Put the phone and the PC on the same Wi-Fi network.
 2. Run `bin\Receiver.exe`. When Windows Firewall asks, allow it for the type of
    network you are on (public or private).
-3. In the phone app, type the PC address the receiver shows and tap **Start**.
+3. In the phone app, type the PC address the receiver shows and tap **Connect**.
 
 Check the controller by running `joy.cpl`. Press Ctrl+C in the receiver to quit.
 
@@ -27,6 +27,10 @@ which needs no driver. `Receiver.exe 50000` listens on another port; the demo ap
 always sends to 45455.
 
 ## Limits
-- Only the two sticks are sent. There are no buttons or triggers.
+- Sent: both sticks, A, B, X, Y, LB, RB, LT, RT, Back and Start. There is no
+  D-pad and no stick click.
+- LT and RT are either released or fully pressed.
+- The app and the receiver must be from the same version, as they have to agree on
+  the message format.
 - The data is not encrypted or authenticated. While the receiver runs, anyone on
-  the same network could move the virtual sticks, so use a network you trust.
+  the same network could control the virtual controller, so use a network you trust.
