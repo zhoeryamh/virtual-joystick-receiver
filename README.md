@@ -30,6 +30,8 @@ always sends to 45455.
 - Sent: both sticks, the D-pad, A, B, X, Y, LB, RB, LT, RT, Back and Start. There
   is no stick click.
 - LT and RT are either released or fully pressed.
+- Vibration from the game is played by the phone's single motor. The app pulses it
+  to imitate strength, so it feels different from a real controller.
 - The app and the receiver must be from the same version, as they have to agree on
   the message format.
 - The data is not encrypted or authenticated. While the receiver runs, anyone on

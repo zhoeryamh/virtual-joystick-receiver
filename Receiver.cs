@@ -5,6 +5,9 @@
 // Angle is 0-360 counter-clockwise (0 = right, 90 = up), strength is 0-100.
 // Buttons is a bit mask, one bit for each entry of ButtonNames, the first being bit 0.
 //
+// The vibration asked by the game is sent back to the phone: "VJR <largeMotor> <smallMotor>",
+// each from 0 to 255.
+//
 // Built with the C# compiler included in Windows, so only C# 5 syntax is available.
 
 using System;
@@ -25,6 +28,9 @@ internal static class Receiver
     // With no packet for this long, everything is released
     private const int TimeoutMs = 300;
 
+    // The vibration is repeated this often, the phone stops vibrating if it hears nothing
+    private const int VibrationRepeatMs = 100;
+
     private static volatile bool running = true;
 
     // Same order as the Key list in the phone app
@@ -38,6 +44,12 @@ internal static class Receiver
         public short LeftX, LeftY, RightX, RightY;
         public int Buttons;
     }
+
+    // Set by the game through the controller, on another thread
+    private static readonly object vibrationLock = new object();
+    private static byte largeMotor, smallMotor;
+    private static byte largePeak, smallPeak; // strongest since last sent, keeps very short ones
+    private static bool vibrationChanged;
 
     private static int Main(string[] args)
     {
@@ -65,6 +77,7 @@ internal static class Receiver
             {
                 client = new ViGEmClient();
                 pad = client.CreateXbox360Controller();
+                pad.FeedbackReceived += OnVibration;
                 pad.Connect();
                 pad.AutoSubmitReport = false;
                 Center(pad);
@@ -115,6 +128,7 @@ internal static class Receiver
         long lastSequence = 0;
         Stopwatch sinceLastPacket = new Stopwatch();
         Stopwatch sinceLastPrint = Stopwatch.StartNew();
+        Stopwatch sinceLastVibration = Stopwatch.StartNew();
 
         while (running)
         {
@@ -126,6 +140,12 @@ internal static class Receiver
                 Console.WriteLine("Phone stopped sending, controller released.");
             }
 
+            if (owner != null && (vibrationChanged || sinceLastVibration.ElapsedMilliseconds >= VibrationRepeatMs))
+            {
+                sinceLastVibration.Restart();
+                SendVibration(udp, owner);
+            }
+
             IPEndPoint from = new IPEndPoint(IPAddress.Any, 0);
             byte[] data;
             try
@@ -134,7 +154,8 @@ internal static class Receiver
             }
             catch (SocketException e)
             {
-                if (e.SocketErrorCode == SocketError.TimedOut) continue;
+                // ConnectionReset: Windows reports that the phone no longer takes our vibration packets
+                if (e.SocketErrorCode == SocketError.TimedOut || e.SocketErrorCode == SocketError.ConnectionReset) continue;
                 throw;
             }
 
@@ -165,6 +186,33 @@ internal static class Receiver
         }
 
         Console.WriteLine();
+    }
+
+    private static void OnVibration(object sender, Xbox360FeedbackReceivedEventArgs e)
+    {
+        lock (vibrationLock)
+        {
+            largeMotor = e.LargeMotor;
+            smallMotor = e.SmallMotor;
+            largePeak = Math.Max(largePeak, largeMotor);
+            smallPeak = Math.Max(smallPeak, smallMotor);
+            vibrationChanged = true;
+        }
+    }
+
+    private static void SendVibration(UdpClient udp, IPEndPoint phone)
+    {
+        string message;
+        lock (vibrationLock)
+        {
+            message = "VJR " + largePeak + " " + smallPeak;
+            // if it already went down again, the lower value follows right away
+            vibrationChanged = largePeak != largeMotor || smallPeak != smallMotor;
+            largePeak = largeMotor;
+            smallPeak = smallMotor;
+        }
+        byte[] data = Encoding.ASCII.GetBytes(message);
+        udp.Send(data, data.Length, phone);
     }
 
     private static string Pressed(int buttons)
