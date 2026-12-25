@@ -28,7 +28,7 @@ internal static class Receiver
     private static volatile bool running = true;
 
     // Same order as the Key list in the phone app
-    private static readonly string[] ButtonNames = { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start" };
+    private static readonly string[] ButtonNames = { "A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "Up", "Down", "Left", "Right" };
 
     private const int LeftTriggerBit = 6;
     private const int RightTriggerBit = 7;
@@ -233,6 +233,10 @@ internal static class Receiver
         SetButton(pad, Xbox360Button.RightShoulder, state, 5);
         SetButton(pad, Xbox360Button.Back, state, 8);
         SetButton(pad, Xbox360Button.Start, state, 9);
+        SetButton(pad, Xbox360Button.Up, state, 10);
+        SetButton(pad, Xbox360Button.Down, state, 11);
+        SetButton(pad, Xbox360Button.Left, state, 12);
+        SetButton(pad, Xbox360Button.Right, state, 13);
 
         // the triggers are analog on a real controller, here they are either released or full
         SetTrigger(pad, Xbox360Slider.LeftTrigger, state, LeftTriggerBit);

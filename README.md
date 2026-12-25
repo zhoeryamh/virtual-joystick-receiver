@@ -27,8 +27,8 @@ which needs no driver. `Receiver.exe 50000` listens on another port; the demo ap
 always sends to 45455.
 
 ## Limits
-- Sent: both sticks, A, B, X, Y, LB, RB, LT, RT, Back and Start. There is no
-  D-pad and no stick click.
+- Sent: both sticks, the D-pad, A, B, X, Y, LB, RB, LT, RT, Back and Start. There
+  is no stick click.
 - LT and RT are either released or fully pressed.
 - The app and the receiver must be from the same version, as they have to agree on
   the message format.
