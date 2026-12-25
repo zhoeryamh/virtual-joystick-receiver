@@ -1,7 +1,7 @@
 # virtual-joystick-receiver
 
 Turns the `virtual-joystick-android` demo app into a virtual Xbox 360 controller
-on Windows.
+on Windows, one for each phone, so up to four people can play together.
 
 ## Requirement: install ViGEmBus first
 The receiver cannot create the controller without the ViGEmBus driver.
@@ -39,6 +39,21 @@ The receiver runs `adb reverse` by itself. adb leaves its server running after t
 closed; `adb kill-server` stops it. USB debugging gives the PC wide access to the phone, so turn it
 off when plugging into computers you do not trust.
 
+## Up to four players
+Every phone that connects gets its own controller, and the app shows which player
+it is. For a party, Wi-Fi is the easy way: each friend installs the app, joins the
+same network and types the PC address. USB cables work too, also mixed with
+Wi-Fi, but each phone then needs USB debugging.
+
+- Four is all that games using XInput tell apart. A real gamepad plugged into the
+  PC takes one of the places, and the player numbers follow.
+- A phone that drops out, or leaves the app, gets the same player back. Its
+  controller stays plugged in until the receiver is closed, so the game does not
+  see controllers come and go.
+- When all four places are taken, a new phone takes over one whose phone has gone
+  silent. With all four playing, it is told there is no free player.
+- Restart the receiver to number the players afresh.
+
 ## Testing
 Check the controller by running `joy.cpl`. Press Ctrl+C in the receiver to quit.
 
@@ -52,8 +67,8 @@ always sends to 45455.
   when switched on in the app, presses the triggers partly.
 - Vibration from the game is played by the phone's single motor. The app pulses it
   to imitate strength, so it feels different from a real controller.
-- The app and the receiver must be from the same version, as they have to agree on
-  the message format.
+- The app and the receiver should be from the same version. A newer app does not
+  work with an older receiver.
 - The data is not encrypted or authenticated. While the receiver runs, anyone on
-  the same network could control the virtual controller, so use a network you trust.
+  the same network could take a free player, so use a network you trust.
   Over USB nothing goes through the network, but the receiver still listens on it.

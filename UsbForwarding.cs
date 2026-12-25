@@ -53,7 +53,8 @@ internal static class UsbForwarding
     {
         StartServer(adb);
 
-        string message = null;
+        int ready = 0;
+        bool unauthorized = false;
         foreach (string line in (Run(adb, "devices") ?? "").Split('\n'))
         {
             string[] parts = line.Trim().Split('\t'); // serial, state
@@ -61,18 +62,22 @@ internal static class UsbForwarding
 
             if (parts[1] == "unauthorized")
             {
-                message = "USB: allow USB debugging on the phone.";
+                unauthorized = true;
             }
             else if (parts[1] == "device")
             {
                 string reverse = "-s \"" + parts[0] + "\" reverse ";
                 if (IsForwarded(Run(adb, reverse + "--list"), mapping) || Run(adb, reverse + mapping) != null)
                 {
-                    return "USB: cable ready, choose USB in the phone app and tap Connect.";
+                    ready++;
                 }
             }
         }
-        return message;
+
+        if (unauthorized) return "USB: allow USB debugging on the phone.";
+        if (ready == 0) return null;
+        return (ready == 1 ? "USB: cable ready" : "USB: " + ready + " cables ready") +
+            ", choose USB in the phone app and tap Connect.";
     }
 
     private static bool IsForwarded(string list, string mapping)
