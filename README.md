@@ -27,8 +27,7 @@ which needs no driver. `Receiver.exe 50000` listens on another port; the demo ap
 always sends to 45455.
 
 ## Limits
-- Sent: both sticks, the D-pad, A, B, X, Y, LB, RB, LT, RT, Back and Start. There
-  is no stick click.
+- Sent: both sticks, the D-pad, A, B, X, Y, LB, RB, LT, RT, L3, R3, Back and Start.
 - LT and RT are either released or fully pressed.
 - Vibration from the game is played by the phone's single motor. The app pulses it
   to imitate strength, so it feels different from a real controller.
