@@ -3,20 +3,24 @@
 Turns the `virtual-joystick-android` demo app into a virtual Xbox 360 controller
 on Windows.
 
+## Requirement: install ViGEmBus first
+The receiver cannot create the controller without the ViGEmBus driver.
+
 ## Setup (once)
-1. Install the ViGEmBus driver (asks for administrator rights):
+1. Install the ViGEmBus driver (asks for administrator rights). Run the installer
+   attached to the release, or:
    ```
    winget install ViGEm.ViGEmBus
    ```
    Its author has retired the project, so it gets no further updates.
-2. Build the receiver:
+2. Download the zip from the release and unzip it, or build the receiver:
    ```
    powershell -ExecutionPolicy Bypass -File build.ps1
    ```
 
 ## Use
 1. Put the phone and the PC on the same Wi-Fi network.
-2. Run `bin\id.my.hzed-group.virtual-joystick-receiver.exe`. When Windows Firewall asks, allow it for the type of
+2. Run `id.my.hzed-group.virtual-joystick-receiver.exe` (in `bin\` if you built it). When Windows Firewall asks, allow it for the type of
    network you are on (public or private).
 3. In the phone app, type the PC address the receiver shows and tap **Connect**.
 
