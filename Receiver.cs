@@ -1,9 +1,11 @@
 // Receives the joysticks and buttons of the Android demo over UDP and feeds them to
 // a virtual Xbox 360 controller through the ViGEmBus driver.
 //
-// Packet (ASCII): "VJ2 <sequence> <leftAngle> <leftStrength> <rightAngle> <rightStrength> <buttons>"
+// Packet (ASCII): "VJ3 <sequence> <leftAngle> <leftStrength> <rightAngle> <rightStrength> <buttons>
+// <leftTrigger> <rightTrigger>"
 // Angle is 0-360 counter-clockwise (0 = right, 90 = up), strength is 0-100.
 // Buttons is a bit mask, one bit for each entry of ButtonNames, the first being bit 0.
+// The triggers are 0-255, a pressed LT or RT button makes them 255.
 //
 // The vibration asked by the game is sent back to the phone: "VJR <largeMotor> <smallMotor>",
 // each from 0 to 255.
@@ -43,6 +45,7 @@ internal static class Receiver
     {
         public short LeftX, LeftY, RightX, RightY;
         public int Buttons;
+        public byte LeftTrigger, RightTrigger;
     }
 
     // Set by the game through the controller, on another thread
@@ -180,8 +183,9 @@ internal static class Receiver
             if (sinceLastPrint.ElapsedMilliseconds >= 100)
             {
                 sinceLastPrint.Restart();
-                Console.Write("\rL {0,6} {1,6}   R {2,6} {3,6}   {4,-36}",
-                    state.LeftX, state.LeftY, state.RightX, state.RightY, Pressed(state.Buttons));
+                Console.Write("\rL {0,6} {1,6}   R {2,6} {3,6}   LT {4,3} RT {5,3}   {6,-36}",
+                    state.LeftX, state.LeftY, state.RightX, state.RightY,
+                    state.LeftTrigger, state.RightTrigger, Pressed(state.Buttons));
             }
         }
 
@@ -232,11 +236,11 @@ internal static class Receiver
         if (data.Length > 64) return false;
 
         string[] parts = Encoding.ASCII.GetString(data).Split(' ');
-        if (parts.Length != 7 || parts[0] != "VJ2") return false;
+        if (parts.Length != 9 || parts[0] != "VJ3") return false;
         if (!long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out sequence)) return false;
 
-        int[] values = new int[5];
-        for (int i = 0; i < 5; i++)
+        int[] values = new int[7];
+        for (int i = 0; i < 7; i++)
         {
             if (!int.TryParse(parts[i + 2], NumberStyles.None, CultureInfo.InvariantCulture, out values[i])) return false;
         }
@@ -244,7 +248,15 @@ internal static class Receiver
         ToAxes(values[0], values[1], out state.LeftX, out state.LeftY);
         ToAxes(values[2], values[3], out state.RightX, out state.RightY);
         state.Buttons = values[4];
+        state.LeftTrigger = Trigger(state.Buttons, LeftTriggerBit, values[5]);
+        state.RightTrigger = Trigger(state.Buttons, RightTriggerBit, values[6]);
         return true;
+    }
+
+    // the button presses a trigger fully, whatever the analog value
+    private static byte Trigger(int buttons, int bit, int analog)
+    {
+        return (buttons & (1 << bit)) != 0 ? byte.MaxValue : (byte)Math.Min(analog, byte.MaxValue);
     }
 
     private static void ToAxes(int angle, int strength, out short x, out short y)
@@ -288,9 +300,8 @@ internal static class Receiver
         SetButton(pad, Xbox360Button.LeftThumb, state, 14);
         SetButton(pad, Xbox360Button.RightThumb, state, 15);
 
-        // the triggers are analog on a real controller, here they are either released or full
-        SetTrigger(pad, Xbox360Slider.LeftTrigger, state, LeftTriggerBit);
-        SetTrigger(pad, Xbox360Slider.RightTrigger, state, RightTriggerBit);
+        pad.SetSliderValue(Xbox360Slider.LeftTrigger, state.LeftTrigger);
+        pad.SetSliderValue(Xbox360Slider.RightTrigger, state.RightTrigger);
 
         pad.SubmitReport();
     }
@@ -298,11 +309,6 @@ internal static class Receiver
     private static void SetButton(IXbox360Controller pad, Xbox360Button button, PadState state, int bit)
     {
         pad.SetButtonState(button, (state.Buttons & (1 << bit)) != 0);
-    }
-
-    private static void SetTrigger(IXbox360Controller pad, Xbox360Slider trigger, PadState state, int bit)
-    {
-        pad.SetSliderValue(trigger, (state.Buttons & (1 << bit)) != 0 ? byte.MaxValue : (byte)0);
     }
 
     private static void PrintAddresses(int port)

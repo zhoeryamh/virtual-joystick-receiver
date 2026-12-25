@@ -28,7 +28,8 @@ always sends to 45455.
 
 ## Limits
 - Sent: both sticks, the D-pad, A, B, X, Y, LB, RB, LT, RT, L3, R3, Back and Start.
-- LT and RT are either released or fully pressed.
+- The LT and RT buttons are either released or fully pressed. Tilting the phone,
+  when switched on in the app, presses the triggers partly.
 - Vibration from the game is played by the phone's single motor. The app pulses it
   to imitate strength, so it feels different from a real controller.
 - The app and the receiver must be from the same version, as they have to agree on
