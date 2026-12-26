@@ -9,10 +9,12 @@
 // The triggers are 0-255, a pressed LT or RT button makes them 255.
 // The id is chosen once by each phone, so that it gets its player back. Older apps leave it out,
 // their address is used instead.
+// "VJQ <number>", sent by a phone measuring the delay, and answered at once
 //
 // Sent back to the phone:
 // "VJR <largeMotor> <smallMotor>", the vibration asked by the game, each from 0 to 255
 // "VJP <player>", the player the phone is, 1 to 4, or 0 when all of them are taken
+// "VJA <number>", the answer to "VJQ", with its number
 //
 // Over USB the messages are the same, each ending with a new line.
 //
@@ -315,6 +317,17 @@ internal static class Receiver
     // Returns false if the message was not used
     private static bool Handle(UdpClient udp, Message message)
     {
+        long number;
+        if (TryParsePing(message.Data, out number))
+        {
+            // only to the phones playing
+            if (players.Exists(delegate(Player p) { return message.From.Equals(p.Source); }))
+            {
+                Send(udp, message.From, "VJA " + number);
+            }
+            return false;
+        }
+
         long sequence;
         PadState state;
         string id;
@@ -554,6 +567,16 @@ internal static class Receiver
             if ((buttons & (1 << i)) != 0) names.Append(ButtonNames[i]).Append(' ');
         }
         return names.ToString();
+    }
+
+    private static bool TryParsePing(byte[] data, out long number)
+    {
+        number = 0;
+        if (data.Length > MaxMessage) return false;
+
+        string[] parts = Encoding.ASCII.GetString(data).Split(' ');
+        return parts.Length == 2 && parts[0] == "VJQ" &&
+            long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out number);
     }
 
     private static bool TryParse(byte[] data, out long sequence, out PadState state, out string id)

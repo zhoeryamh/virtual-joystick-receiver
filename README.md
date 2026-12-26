@@ -17,6 +17,7 @@ run **Virtual Joystick**, from
 - Partial trigger presses from the app's tilt pedals, and stick movement from its tilt steering and
   gyro aim
 - Vibration from the game sent back to the right phone
+- Answers the app when it measures the delay
 - Wi-Fi and USB, also mixed
 - USB forwarding set up by itself when a phone is plugged in
 - A phone that drops out gets the same player and controller back
@@ -110,11 +111,11 @@ Check the controllers by running `joy.cpl`.
 |---|---|
 | `Could not create the virtual controller` | Install the ViGEmBus driver |
 | `Cannot listen on port` | Close the other receiver, or whatever else uses the port |
-| The app stays on `Sending to ...` with no player number | Check the address and that both are on the same network. Allow the receiver in Windows Firewall. Guest networks often keep devices apart |
-| The app stays on `Waiting for the PC` | Wait for `USB: cable ready`. Check the cable and USB debugging |
+| The app's lights blink yellow, then red, on Wi-Fi (`No answer from ...` in its settings) | Check the address and that both are on the same network. Allow the receiver in Windows Firewall. Guest networks often keep devices apart |
+| The app's lights blink yellow, then red, over USB (`No answer from the PC` in its settings) | Wait for `USB: cable ready`. Check the cable and USB debugging |
 | `USB: allow USB debugging on the phone` | Accept the question on the phone |
 | `adb.exe was not found` | Put platform-tools in one of the places listed above |
-| `No free player, 4 at most` | Restart the receiver, or have a player disconnect |
+| The app's lights blink red, `No free player, 4 at most` in its settings | Restart the receiver, or have a player disconnect |
 
 ## Building from source
 
